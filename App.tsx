@@ -382,6 +382,20 @@ const App: React.FC = () => {
     }
   };
 
+  // Weekdays the user trains, 0 = Sunday. None picked means any day.
+  const gymDays: number[] = profile?.gym_days || [];
+  const toggleGymDay = async (day: number) => {
+    if (!profile?.id) return;
+    const gym_days = gymDays.includes(day) ? gymDays.filter(d => d !== day) : [...gymDays, day];
+    setProfile((prev: any) => prev ? { ...prev, gym_days } : null);
+    try {
+      await updateProfile(profile.id, { gym_days });
+    } catch (error) {
+      console.error('Error updating gym days:', error);
+      alert('Failed to update gym days');
+    }
+  };
+
   const updateSplit = async (splitData: {
     split_type: string | null;
     split_days: string[] | null;
@@ -768,7 +782,10 @@ const App: React.FC = () => {
   };
 
   const renderHome = () => {
-    const scheduledWorkout = profile?.split_type ? getNextWorkout(profile, history) : getWorkoutForToday();
+    const isDayOff = gymDays.length > 0 && !gymDays.includes(new Date().getDay());
+    const scheduledWorkout: string = !profile?.split_type ? getWorkoutForToday()
+      : isDayOff ? DayType.Rest
+      : getNextWorkout(profile, history);
     const todayWorkout = workoutOverride || scheduledWorkout;
     const firstName = profile?.name || 'Zak';
 
@@ -845,7 +862,7 @@ const App: React.FC = () => {
                     >
                       {option}
                       {option === scheduledWorkout && (
-                        <span className="ml-2 text-[8px] text-slate-500">(next up)</span>
+                        <span className="ml-2 text-[8px] text-slate-500">(suggested)</span>
                       )}
                     </button>
                   ))}
@@ -857,7 +874,7 @@ const App: React.FC = () => {
                       }}
                       className="w-full text-left px-3 py-2 text-sm rounded-xl text-yellow-400 hover:bg-yellow-900/20 transition-colors mt-1 border-t border-white/10"
                     >
-                      Reset to next up
+                      Reset to suggested
                     </button>
                   )}
                 </div>
@@ -1636,6 +1653,30 @@ const App: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* Gym Days Section */}
+        {profile?.split_type && (
+          <div className="bg-slate-900/30 rounded-3xl p-5 border border-white/10 mb-4">
+            <h3 className="text-lg font-black text-white">Gym Days</h3>
+            <p className="text-xs text-slate-500 mb-4">Other days show as Rest Day. Your workout order stays the same.</p>
+            <div className="grid grid-cols-7 gap-1">
+              {[['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6], ['Sun', 0]].map(([label, day]) => (
+                <button
+                  key={label}
+                  onClick={() => toggleGymDay(day as number)}
+                  aria-pressed={gymDays.includes(day as number)}
+                  className={`py-3 rounded-xl border text-xs font-bold transition-all ${
+                    gymDays.includes(day as number)
+                      ? 'bg-blue-600 border-blue-500 text-white'
+                      : 'bg-slate-800 border-white/10 text-slate-400'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Water Tracking Section */}
         {SHOW_FOOD && (
