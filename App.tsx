@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { WorkoutSession, DayType, Exercise, Set, UserProfile, FoodLog, WaterLog, NutritionGoals, SplitType, PRESET_SPLITS, SavedMeal } from './types';
-import { getWorkoutForToday, getWorkoutForUser, generateUUID, formatDuration, calculateSmartTarget, getDaysSinceLastWorkoutType, calculateSessionStrengthScore } from './utils';
+import { getWorkoutForToday, getNextWorkout, getSplitWorkoutDays, generateUUID, formatDuration, calculateSmartTarget, getDaysSinceLastWorkoutType, calculateSessionStrengthScore } from './utils';
 import { SmartTargets } from './components/SmartTargets';
 import { NutritionView } from './components/NutritionView';
 import { BarcodeScanner } from './components/BarcodeScanner';
@@ -55,20 +55,20 @@ const App: React.FC = () => {
 
   // Workout override for Zak Split - allows changing today's workout if you missed a day
   // Persists to localStorage so it survives app restarts
-  const [workoutOverride, setWorkoutOverrideState] = useState<DayType | null>(() => {
+  const [workoutOverride, setWorkoutOverrideState] = useState<string | null>(() => {
     const saved = localStorage.getItem('workoutOverride');
     if (saved) {
       const parsed = JSON.parse(saved);
       // Check if override is still for today
       if (parsed.date === new Date().toDateString()) {
-        return parsed.value as DayType;
+        return parsed.value as string;
       }
       // Clear stale override from previous day
       localStorage.removeItem('workoutOverride');
     }
     return null;
   });
-  const setWorkoutOverride = (value: DayType | null) => {
+  const setWorkoutOverride = (value: string | null) => {
     setWorkoutOverrideState(value);
     if (value) {
       localStorage.setItem('workoutOverride', JSON.stringify({ value, date: new Date().toDateString() }));
@@ -414,10 +414,9 @@ const App: React.FC = () => {
   }, [activeSession]);
 
   const startSession = () => {
-    // For Zak Split: use the override if set, otherwise use today's scheduled workout
-    const scheduledType = profile?.split_type ? getWorkoutForUser(profile) : getWorkoutForToday();
-    const isZakSplit = !profile?.split_type;
-    const type = isZakSplit && workoutOverride ? workoutOverride : scheduledType;
+    // Use the day picked on the home screen if there is one, otherwise the next in line
+    const scheduledType = profile?.split_type ? getNextWorkout(profile, history) : getWorkoutForToday();
+    const type = workoutOverride || scheduledType;
     const userDefined = preferredMachines[type];
 
     // Get muscle groups for this workout type to detect muscleGroup from prefix
@@ -765,14 +764,12 @@ const App: React.FC = () => {
   };
 
   const renderHome = () => {
-    const scheduledWorkout = profile?.split_type ? getWorkoutForUser(profile) : getWorkoutForToday();
-    // For Zak Split only: allow overriding the scheduled workout
-    const isZakSplit = !profile?.split_type;
-    const todayWorkout = isZakSplit && workoutOverride ? workoutOverride : scheduledWorkout;
+    const scheduledWorkout = profile?.split_type ? getNextWorkout(profile, history) : getWorkoutForToday();
+    const todayWorkout = workoutOverride || scheduledWorkout;
     const firstName = profile?.name || 'Zak';
 
-    // All PPLUL workout options (excluding rest)
-    const zakSplitOptions = [
+    // Days that can be picked instead of the suggested one
+    const workoutOptions: string[] = profile?.split_type ? getSplitWorkoutDays(profile) : [
       DayType.Push,
       DayType.Pull,
       DayType.Legs,
@@ -812,63 +809,59 @@ const App: React.FC = () => {
           <h1 className="text-4xl font-black tracking-tighter text-white uppercase italic">IronMind</h1>
           <div className="flex flex-col gap-1 mt-2">
             <p className="text-slate-600 font-bold text-[10px] uppercase tracking-[0.3em]">Authorized for {firstName}</p>
-            {isZakSplit ? (
-              <div className="relative">
-                <button
-                  onClick={() => setShowWorkoutDropdown(!showWorkoutDropdown)}
-                  className="text-blue-500 font-black text-xs uppercase tracking-widest flex items-center gap-1 hover:text-blue-400 transition-colors"
-                >
-                  {todayWorkout}
-                  <svg className={`w-3 h-3 transition-transform ${showWorkoutDropdown ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                  </svg>
-                  {workoutOverride && (
-                    <span className="ml-1 text-[8px] text-yellow-500 font-bold">(changed)</span>
-                  )}
-                </button>
-                {showWorkoutDropdown && (
-                  <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 bg-slate-900 border border-white/10 rounded-2xl p-2 shadow-xl z-50 min-w-[200px]">
-                    <p className="text-[8px] text-slate-500 px-3 py-1 font-bold uppercase tracking-widest">Change workout</p>
-                    {zakSplitOptions.map((option) => (
-                      <button
-                        key={option}
-                        onClick={() => {
-                          if (option === scheduledWorkout) {
-                            setWorkoutOverride(null);
-                          } else {
-                            setWorkoutOverride(option);
-                          }
-                          setShowWorkoutDropdown(false);
-                        }}
-                        className={`w-full text-left px-3 py-2 text-sm rounded-xl transition-colors ${
-                          (workoutOverride === option || (!workoutOverride && option === scheduledWorkout))
-                            ? 'bg-blue-600/20 text-blue-400 font-bold'
-                            : 'text-white hover:bg-white/10'
-                        }`}
-                      >
-                        {option}
-                        {option === scheduledWorkout && (
-                          <span className="ml-2 text-[8px] text-slate-500">(scheduled)</span>
-                        )}
-                      </button>
-                    ))}
-                    {workoutOverride && (
-                      <button
-                        onClick={() => {
-                          setWorkoutOverride(null);
-                          setShowWorkoutDropdown(false);
-                        }}
-                        className="w-full text-left px-3 py-2 text-sm rounded-xl text-yellow-400 hover:bg-yellow-900/20 transition-colors mt-1 border-t border-white/10"
-                      >
-                        Reset to scheduled
-                      </button>
-                    )}
-                  </div>
+            <div className="relative">
+              <button
+                onClick={() => setShowWorkoutDropdown(!showWorkoutDropdown)}
+                className="text-blue-500 font-black text-xs uppercase tracking-widest flex items-center gap-1 hover:text-blue-400 transition-colors"
+              >
+                {todayWorkout}
+                <svg className={`w-3 h-3 transition-transform ${showWorkoutDropdown ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
+                </svg>
+                {workoutOverride && (
+                  <span className="ml-1 text-[8px] text-yellow-500 font-bold">(changed)</span>
                 )}
-              </div>
-            ) : (
-              <p className="text-blue-500 font-black text-xs uppercase tracking-widest">{todayWorkout}</p>
-            )}
+              </button>
+              {showWorkoutDropdown && (
+                <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 bg-slate-900 border border-white/10 rounded-2xl p-2 shadow-xl z-50 min-w-[200px]">
+                  <p className="text-[8px] text-slate-500 px-3 py-1 font-bold uppercase tracking-widest">Change workout</p>
+                  {workoutOptions.map((option) => (
+                    <button
+                      key={option}
+                      onClick={() => {
+                        if (option === scheduledWorkout) {
+                          setWorkoutOverride(null);
+                        } else {
+                          setWorkoutOverride(option);
+                        }
+                        setShowWorkoutDropdown(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-sm rounded-xl transition-colors ${
+                        (workoutOverride === option || (!workoutOverride && option === scheduledWorkout))
+                          ? 'bg-blue-600/20 text-blue-400 font-bold'
+                          : 'text-white hover:bg-white/10'
+                      }`}
+                    >
+                      {option}
+                      {option === scheduledWorkout && (
+                        <span className="ml-2 text-[8px] text-slate-500">(next up)</span>
+                      )}
+                    </button>
+                  ))}
+                  {workoutOverride && (
+                    <button
+                      onClick={() => {
+                        setWorkoutOverride(null);
+                        setShowWorkoutDropdown(false);
+                      }}
+                      className="w-full text-left px-3 py-2 text-sm rounded-xl text-yellow-400 hover:bg-yellow-900/20 transition-colors mt-1 border-t border-white/10"
+                    >
+                      Reset to next up
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </header>
         <div className="relative">

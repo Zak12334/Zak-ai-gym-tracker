@@ -8,53 +8,26 @@ export const getWorkoutForToday = (): DayType => {
   return WEEKLY_SCHEDULE[day] || DayType.Rest;
 };
 
-// New function for user-specific splits
+// Split users go through their days in order, whichever weekdays they train
 export interface UserSplitConfig {
-  split_type: SplitType | null;
   split_days: string[] | null;
-  split_rest_pattern: number | null;
   split_current_day_index: number | null;
-  split_start_date: string | null;
 }
 
-export const getWorkoutForUser = (profile: UserSplitConfig): string => {
-  // If no split configured, fall back to original schedule (for Zak's profile)
-  if (!profile.split_type || !profile.split_days || profile.split_start_date === null) {
-    return getWorkoutForToday();
-  }
+export const getSplitWorkoutDays = (profile: UserSplitConfig): string[] =>
+  (profile.split_days || []).filter((day, i, all) => all.indexOf(day) === i && !/^rest( day)?$/i.test(day.trim()));
 
-  const { split_days, split_rest_pattern, split_current_day_index, split_start_date } = profile;
-  const restPattern = split_rest_pattern || split_days.length;
+// The day after the last one trained. History must be newest first.
+export const getNextWorkout = (profile: UserSplitConfig, history: { type: string }[]): string => {
+  const days = getSplitWorkoutDays(profile);
+  if (days.length === 0) return getWorkoutForToday();
 
-  // Calculate days since start
-  const startDate = new Date(split_start_date);
-  startDate.setHours(0, 0, 0, 0);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const daysSinceStart = Math.floor((today.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+  const last = history.find(session => days.includes(session.type));
+  if (last) return days[(days.indexOf(last.type) + 1) % days.length];
 
-  // Calculate cycle length (workout days + rest day)
-  const cycleLength = restPattern + 1;
-
-  // Where they started in the rotation (which workout day)
-  const startOffset = split_current_day_index !== null && split_current_day_index >= 0
-    ? split_current_day_index
-    : 0;
-
-  // Total days into the rotation
-  const totalDaysIntoRotation = startOffset + daysSinceStart;
-
-  // Position in current cycle
-  const positionInCycle = totalDaysIntoRotation % cycleLength;
-
-  // If position is >= number of workout days in the pattern, it's a rest day
-  if (positionInCycle >= restPattern) {
-    return 'Rest Day';
-  }
-
-  // Otherwise, return the appropriate workout day
-  const workoutDayIndex = positionInCycle % split_days.length;
-  return split_days[workoutDayIndex];
+  // Nothing logged yet: use the day picked during setup
+  const picked = profile.split_days![profile.split_current_day_index ?? 0];
+  return days.includes(picked) ? picked : days[0];
 };
 
 export const formatDuration = (seconds: number): string => {
