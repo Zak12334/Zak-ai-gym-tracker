@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import supabase from '../supabaseClient';
+import { createProfile } from '../db';
 import { SplitType, PRESET_SPLITS, Gender, ActivityLevel, ACTIVITY_LEVELS } from '../types';
 import { calculateNutritionGoals } from '../utils';
 
@@ -97,18 +97,13 @@ export const ProfileSetup: React.FC<ProfileSetupProps> = ({ userId, userName, us
       split_start_date: new Date().toISOString().split('T')[0]
     };
 
-    const { data, error: insertError } = await supabase
-      .from('profiles')
-      .insert([profileData])
-      .select()
-      .single();
-
-    if (insertError) {
-      console.error("Error saving profile:", insertError);
+    try {
+      await createProfile(userId, profileData);
+      onComplete({ ...profileData, id: userId });
+    } catch (saveError) {
+      console.error("Error saving profile:", saveError);
       setError("Failed to save profile. Please try again.");
       setLoading(false);
-    } else {
-      onComplete(data);
     }
   };
 

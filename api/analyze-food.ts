@@ -1,3 +1,5 @@
+import { requireOwner } from './_auth.js';
+
 export default async function handler(req: any, res: any) {
   // Only allow POST requests
   if (req.method !== 'POST') {
@@ -10,6 +12,8 @@ export default async function handler(req: any, res: any) {
     return res.status(400).json({ error: 'No image provided' });
   }
 
+  if (!(await requireOwner(req, res))) return;
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     return res.status(500).json({ error: 'Backend Configuration Error: ANTHROPIC_API_KEY is missing.' });
@@ -21,11 +25,15 @@ export default async function handler(req: any, res: any) {
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01'
+        'anthropic-version': '2023-06-01',
+        // If the model declines a request, the API retries it on a fallback model
+        'anthropic-beta': 'server-side-fallback-2026-07-01'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 1024,
+        model: 'claude-sonnet-5-6',
+        fallbacks: 'default',
+        output_config: { effort: 'low' },
+        max_tokens: 8000,
         messages: [{
           role: 'user',
           content: [
@@ -69,7 +77,7 @@ Be reasonable with estimates. If you can't identify food clearly, make your best
     }
 
     const data = await response.json();
-    const responseText = data.content?.[0]?.text;
+    const responseText = data.content?.find((block: any) => block.type === 'text')?.text;
 
     if (!responseText) {
       return res.status(500).json({ error: 'No response from AI. Try a clearer photo.' });

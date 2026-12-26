@@ -13,8 +13,9 @@ import { getExercisesForWorkoutDay, getMuscleGroupsForWorkoutDay } from './split
 import { SessionCard } from './components/SessionCard';
 import { generateMonthlyReport } from './services/geminiService';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import supabase from './supabaseClient';
-import { User } from '@supabase/supabase-js';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { auth } from './firebaseClient';
+import { addItem, getProfile, listItems, removeItem, updateItem, updateProfile } from './db';
 
 type View = 'Home' | 'Active' | 'History' | 'Report' | 'EditSession' | 'Nutrition' | 'Settings';
 
@@ -121,26 +122,10 @@ const App: React.FC = () => {
     // Optimistic update
     setFoodLogs(prev => [food, ...prev]);
 
-    const { error } = await supabase
-      .from('food_logs')
-      .insert([{
-        id: food.id,
-        profile_id: profile.id,
-        date: food.date,
-        timestamp: food.timestamp,
-        name: food.name,
-        calories: food.calories,
-        protein: food.protein,
-        carbs: food.carbs,
-        fat: food.fat,
-        grams: food.amount, // Keep for backward compatibility with DB constraint
-        amount: food.amount,
-        unit: food.unit,
-        source: food.source
-      }]);
-
-    if (error) {
-      console.error("Error saving food log:", error.message, error.details, error.hint, error.code);
+    try {
+      await addItem(profile.id, 'food_logs', food);
+    } catch (error) {
+      console.error("Error saving food log:", error);
       // Revert on error
       setFoodLogs(prev => prev.filter(f => f.id !== food.id));
     }
@@ -150,12 +135,9 @@ const App: React.FC = () => {
     // Optimistic update
     setFoodLogs(prev => prev.filter(f => f.id !== id));
 
-    const { error } = await supabase
-      .from('food_logs')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
+    try {
+      await removeItem(profile.id, 'food_logs', id);
+    } catch (error) {
       console.error("Error deleting food log:", error);
     }
   };
@@ -166,17 +148,9 @@ const App: React.FC = () => {
     // Optimistic update
     setWaterLogs(prev => [water, ...prev]);
 
-    const { error } = await supabase
-      .from('water_logs')
-      .insert([{
-        id: water.id,
-        profile_id: profile.id,
-        date: water.date,
-        timestamp: water.timestamp,
-        amount: water.amount
-      }]);
-
-    if (error) {
+    try {
+      await addItem(profile.id, 'water_logs', water);
+    } catch (error) {
       console.error("Error saving water log:", error);
       // Revert on error
       setWaterLogs(prev => prev.filter(w => w.id !== water.id));
@@ -187,12 +161,9 @@ const App: React.FC = () => {
     // Optimistic update
     setWaterLogs(prev => prev.filter(w => w.id !== id));
 
-    const { error } = await supabase
-      .from('water_logs')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
+    try {
+      await removeItem(profile.id, 'water_logs', id);
+    } catch (error) {
       console.error("Error deleting water log:", error);
     }
   };
@@ -211,11 +182,9 @@ const App: React.FC = () => {
     // Optimistic update
     setSavedMeals(prev => [newMeal, ...prev]);
 
-    const { error } = await supabase
-      .from('saved_meals')
-      .insert([newMeal]);
-
-    if (error) {
+    try {
+      await addItem(profile.id, 'saved_meals', newMeal);
+    } catch (error) {
       console.error("Error saving meal:", error);
       setSavedMeals(prev => prev.filter(m => m.id !== newMeal.id));
     }
@@ -225,12 +194,9 @@ const App: React.FC = () => {
     // Optimistic update
     setSavedMeals(prev => prev.filter(m => m.id !== id));
 
-    const { error } = await supabase
-      .from('saved_meals')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
+    try {
+      await removeItem(profile.id, 'saved_meals', id);
+    } catch (error) {
       console.error("Error deleting saved meal:", error);
     }
   };
@@ -271,79 +237,23 @@ const App: React.FC = () => {
     setShowPhotoEstimator(false);
   };
 
-  // Check for existing auth session on mount
+  // Follow sign-in state: fires once on load and again on every sign-in or sign-out
   useEffect(() => {
-    let isMounted = true;
-    let hasLoaded = false;
-
-    const checkAuth = async () => {
-      try {
-        const { data: { session }, error } = await supabase.auth.getSession();
-        if (!isMounted || hasLoaded) return;
-        hasLoaded = true;
-
-        if (error) {
-          console.error("Auth session error:", error);
-          setIsLoading(false);
-          return;
-        }
-
-        if (session?.user) {
-          setAuthUser(session.user);
-          try {
-            await loadUserData(session.user.id);
-          } catch (loadErr) {
-            console.error('Failed to load user data:', loadErr);
-            setIsLoading(false);
-          }
-        } else {
-          setIsLoading(false);
-        }
-      } catch (err) {
-        console.error("Auth check failed:", err);
-        if (isMounted) setIsLoading(false);
-      }
-    };
-
-    checkAuth();
-
-    // Safety timeout - never stay loading forever (max 10 seconds)
-    const timeout = setTimeout(() => {
-      if (isMounted && isLoading) {
-        console.warn("Loading timeout reached, forcing load complete");
-        setIsLoading(false);
-      }
-    }, 10000);
-
-    // Listen for auth changes (but ignore initial session which we handle above)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (!isMounted) return;
-
-      // Skip INITIAL_SESSION as we handle it in checkAuth
-      if (event === 'INITIAL_SESSION') return;
-
-      if (event === 'SIGNED_IN' && session?.user) {
-        setAuthUser(session.user);
-        if (!hasLoaded) {
-          hasLoaded = true;
-          await loadUserData(session.user.id);
-        }
-      } else if (event === 'SIGNED_OUT') {
+    return onAuthStateChanged(auth, user => {
+      if (user) {
+        setAuthUser(user);
+        loadUserData(user.uid);
+      } else {
         setAuthUser(null);
         setProfile(null);
         setHistory([]);
         setFoodLogs([]);
         setWaterLogs([]);
+        setSavedMeals([]);
         setNeedsProfileSetup(false);
         setIsLoading(false);
       }
     });
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timeout);
-      subscription.unsubscribe();
-    };
   }, []);
 
   const loadUserData = async (userId: string) => {
@@ -367,138 +277,54 @@ const App: React.FC = () => {
       }
 
       // Load Profile for this user
-      const { data: profileData, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('user_id', userId)
-        .maybeSingle();
-
-      if (profileError) {
-        console.error("Profile load error:", profileError);
-        // If RLS blocks us, try without user_id filter (fallback for migration)
-        const { data: fallbackProfile } = await supabase
-          .from('profiles')
-          .select('*')
-          .limit(1)
-          .maybeSingle();
-
-        if (fallbackProfile) {
-          setProfile(fallbackProfile);
-          setNeedsProfileSetup(false);
-        } else {
-          setNeedsProfileSetup(true);
-        }
-        setIsLoading(false);
-        return;
-      }
+      const profileData = await getProfile(userId);
 
       if (profileData) {
         setProfile(profileData);
         setNeedsProfileSetup(false);
 
-        // Load Sessions
-        const { data: sessionData, error: sessionError } = await supabase
-          .from('sessions')
-          .select('*')
-          .eq('profile_id', profileData.id)
-          .order('date', { ascending: false });
+        const [sessionData, foodData, waterData, savedMealsData] = await Promise.all([
+          listItems(userId, 'sessions', 'date'),
+          listItems(userId, 'food_logs', 'timestamp'),
+          listItems(userId, 'water_logs', 'timestamp'),
+          listItems(userId, 'saved_meals', 'created_at'),
+        ]);
 
-        if (sessionError) {
-          console.error("Sessions load error:", sessionError);
-        } else if (sessionData) {
-          setHistory(sessionData);
-          // Reconstruct preferred machines from history (most recent session for each type)
-          const machines: Record<string, {name: string, muscleGroup?: string}[]> = {};
-          sessionData.forEach((s: any) => {
-            // Only use first (most recent) session for each workout type
-            if (!machines[s.type] && s.exercises && Array.isArray(s.exercises)) {
-              // Filter out empty names and preserve muscleGroup
-              const exerciseInfo = s.exercises
-                .filter((e: any) => e.name?.trim() && e.name.trim().length > 0)
-                .map((e: any) => ({ name: e.name.trim(), muscleGroup: e.muscleGroup }));
-              if (exerciseInfo.length > 0) {
-                machines[s.type] = exerciseInfo;
-              }
+        setHistory(sessionData);
+        setFoodLogs(foodData);
+        setWaterLogs(waterData);
+        setSavedMeals(savedMealsData);
+
+        // Reconstruct preferred machines from history (most recent session for each type)
+        const machines: Record<string, {name: string, muscleGroup?: string}[]> = {};
+        sessionData.forEach((s: any) => {
+          // Only use first (most recent) session for each workout type
+          if (!machines[s.type] && s.exercises && Array.isArray(s.exercises)) {
+            // Filter out empty names and preserve muscleGroup
+            const exerciseInfo = s.exercises
+              .filter((e: any) => e.name?.trim() && e.name.trim().length > 0)
+              .map((e: any) => ({ name: e.name.trim(), muscleGroup: e.muscleGroup }));
+            if (exerciseInfo.length > 0) {
+              machines[s.type] = exerciseInfo;
             }
-          });
-          setPreferredMachines(machines);
-          console.log("Loaded preferred machines:", machines); // Debug log
-        }
-
-        // Load Food Logs from Supabase
-        const { data: foodData, error: foodError } = await supabase
-          .from('food_logs')
-          .select('*')
-          .eq('profile_id', profileData.id)
-          .order('timestamp', { ascending: false });
-
-        if (foodError) {
-          console.error("Food logs load error:", foodError);
-        } else if (foodData) {
-          setFoodLogs(foodData.map((f: any) => ({
-            id: f.id,
-            date: f.date,
-            timestamp: f.timestamp,
-            name: f.name,
-            calories: f.calories,
-            protein: f.protein,
-            carbs: f.carbs,
-            fat: f.fat,
-            amount: f.amount || f.grams,
-            unit: f.unit || 'g',
-            source: f.source
-          })));
-        }
-
-        // Load Water Logs from Supabase
-        const { data: waterData, error: waterError } = await supabase
-          .from('water_logs')
-          .select('*')
-          .eq('profile_id', profileData.id)
-          .order('timestamp', { ascending: false });
-
-        if (waterError) {
-          console.error("Water logs load error:", waterError);
-        } else if (waterData) {
-          setWaterLogs(waterData.map((w: any) => ({
-            id: w.id,
-            date: w.date,
-            timestamp: w.timestamp,
-            amount: w.amount
-          })));
-        }
-
-        // Load Saved Meals from Supabase
-        const { data: savedMealsData, error: savedMealsError } = await supabase
-          .from('saved_meals')
-          .select('*')
-          .eq('profile_id', profileData.id)
-          .order('created_at', { ascending: false });
-
-        if (savedMealsError) {
-          console.error("Saved meals load error:", savedMealsError);
-        } else if (savedMealsData) {
-          setSavedMeals(savedMealsData);
-        }
+          }
+        });
+        setPreferredMachines(machines);
       } else {
         // No profile found for this user - needs setup
         setNeedsProfileSetup(true);
       }
     } catch (err) {
       console.error("loadUserData failed:", err);
+      alert(`Couldn't load your data (${(err as any).code || (err as any).message}). Check your connection and reload.`);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleAuthSuccess = async (user: User) => {
+  // Data loading is handled by the auth listener
+  const handleAuthSuccess = (user: User) => {
     setAuthUser(user);
-    try {
-      await loadUserData(user.id);
-    } catch (err) {
-      console.error('Failed to load user data after auth:', err);
-      setIsLoading(false);
-    }
   };
 
   const handleProfileComplete = (newProfile: any) => {
@@ -507,7 +333,7 @@ const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    await signOut(auth);
     setShowLogoutMenu(false);
     setAuthUser(null);
     setProfile(null);
@@ -529,16 +355,12 @@ const App: React.FC = () => {
   }) => {
     if (!profile?.id) return;
 
-    const { error } = await supabase
-      .from('profiles')
-      .update(settings)
-      .eq('id', profile.id);
-
-    if (error) {
+    try {
+      await updateProfile(profile.id, settings);
+      setProfile(prev => prev ? { ...prev, ...settings } : null);
+    } catch (error) {
       console.error('Error updating Ramadan settings:', error);
       alert('Failed to update settings');
-    } else {
-      setProfile(prev => prev ? { ...prev, ...settings } : null);
     }
   };
 
@@ -548,16 +370,12 @@ const App: React.FC = () => {
   }) => {
     if (!profile?.id) return;
 
-    const { error } = await supabase
-      .from('profiles')
-      .update(goals)
-      .eq('id', profile.id);
-
-    if (error) {
+    try {
+      await updateProfile(profile.id, goals);
+      setProfile(prev => prev ? { ...prev, ...goals } : null);
+    } catch (error) {
       console.error('Error updating custom goals:', error);
       alert('Failed to update goals');
-    } else {
-      setProfile(prev => prev ? { ...prev, ...goals } : null);
     }
   };
 
@@ -570,18 +388,14 @@ const App: React.FC = () => {
   }) => {
     if (!profile?.id) return;
 
-    const { error } = await supabase
-      .from('profiles')
-      .update(splitData)
-      .eq('id', profile.id);
-
-    if (error) {
-      console.error('Error updating split:', error);
-      alert('Failed to update split');
-    } else {
+    try {
+      await updateProfile(profile.id, splitData);
       setProfile((prev: any) => prev ? { ...prev, ...splitData } : null);
       // Clear preferred machines so new split exercises take effect
       setPreferredMachines({});
+    } catch (error) {
+      console.error('Error updating split:', error);
+      alert('Failed to update split');
     }
   };
 
@@ -686,15 +500,11 @@ const App: React.FC = () => {
 
   const deleteSession = async (id: string) => {
     if (window.confirm("Permanently delete this session record?")) {
-      const { error } = await supabase
-        .from('sessions')
-        .delete()
-        .eq('id', id);
-      
-      if (error) {
-        console.error("Error deleting session:", error);
-      } else {
+      try {
+        await removeItem(profile.id, 'sessions', id);
         setHistory(prev => prev.filter(s => s.id !== id));
+      } catch (error) {
+        console.error("Error deleting session:", error);
       }
     }
   };
@@ -833,7 +643,7 @@ const App: React.FC = () => {
     setIsSaving(true);
 
     const completedSession: any = {
-      profile_id: profile.id,
+      id: activeSession.id,
       date: activeSession.date,
       type: activeSession.type,
       exercises: activeSession.exercises,
@@ -842,18 +652,9 @@ const App: React.FC = () => {
       end_time: Date.now()
     };
 
-    const { data, error } = await supabase
-      .from('sessions')
-      .insert([completedSession])
-      .select()
-      .single();
-
-    if (error) {
-      console.error("Error saving session:", error);
-      alert("Failed to save session. Check connection.");
-      setIsSaving(false);
-    } else {
-      setHistory(prev => [data, ...prev]);
+    try {
+      await addItem(profile.id, 'sessions', completedSession);
+      setHistory(prev => [completedSession, ...prev]);
       // Update preferred machines cache with muscleGroup info
       const exercisesUsed = activeSession.exercises
         .filter(e => e.name.trim() !== "")
@@ -866,6 +667,10 @@ const App: React.FC = () => {
       setTimer(0);
       setIsSaving(false);
       setView('Home');
+    } catch (error) {
+      console.error("Error saving session:", error);
+      alert("Failed to save session. Check connection.");
+      setIsSaving(false);
     }
   };
 
@@ -921,24 +726,20 @@ const App: React.FC = () => {
   const saveEditedSession = async () => {
     if (!editingSession) return;
 
-    const { error } = await supabase
-      .from('sessions')
-      .update({
+    try {
+      await updateItem(profile.id, 'sessions', editingSession.id, {
         exercises: editingSession.exercises,
         duration: editingSession.duration
-      })
-      .eq('id', editingSession.id);
-
-    if (error) {
-      console.error("Error updating session:", error);
-      alert("Failed to save changes. Check connection.");
-    } else {
+      });
       setHistory(prev => prev.map(s => s.id === editingSession.id
         ? { ...s, exercises: editingSession.exercises, duration: editingSession.duration }
         : s
       ));
       setEditingSession(null);
       setView('History');
+    } catch (error) {
+      console.error("Error updating session:", error);
+      alert("Failed to save changes. Check connection.");
     }
   };
 
@@ -2013,8 +1814,8 @@ const App: React.FC = () => {
   if (needsProfileSetup) {
     return (
       <ProfileSetup
-        userId={authUser.id}
-        userName={authUser.user_metadata?.name || ''}
+        userId={authUser.uid}
+        userName={authUser.displayName || ''}
         userEmail={authUser.email || ''}
         onComplete={handleProfileComplete}
       />

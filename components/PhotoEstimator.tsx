@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { auth } from '../firebaseClient';
 import { FoodLog } from '../types';
 import { generateUUID } from '../utils';
 
@@ -52,6 +53,7 @@ export const PhotoEstimator: React.FC<PhotoEstimatorProps> = ({ onFoodsFound, on
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${await auth.currentUser?.getIdToken()}`,
         },
         body: JSON.stringify({ imageBase64: base64Data })
       });

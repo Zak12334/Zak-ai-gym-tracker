@@ -1,5 +1,5 @@
 // Version changes with each deployment - forces cache refresh
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const STATIC_CACHE = `ironmind-static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `ironmind-dynamic-${CACHE_VERSION}`;
 
@@ -54,7 +54,8 @@ self.addEventListener('fetch', (event) => {
 
   // Skip API calls and external requests - always go to network
   if (url.pathname.startsWith('/api') ||
-      url.hostname.includes('supabase') ||
+      url.pathname.startsWith('/__/') ||
+      url.hostname.endsWith('googleapis.com') ||
       url.hostname.includes('anthropic')) {
     return;
   }

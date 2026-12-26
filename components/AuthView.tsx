@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import supabase from '../supabaseClient';
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  updateProfile,
+} from 'firebase/auth';
+import { auth } from '../firebaseClient';
 
 interface AuthViewProps {
   onAuthSuccess: (user: any) => void;
@@ -20,16 +28,12 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess }) => {
     setError(null);
     setLoading(true);
 
-    const { data, error: loginError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (loginError) {
+    try {
+      const { user } = await signInWithEmailAndPassword(auth, email, password);
+      onAuthSuccess(user);
+    } catch (loginError: any) {
       setError(loginError.message);
       setLoading(false);
-    } else if (data.user) {
-      onAuthSuccess(data.user);
     }
   };
 
@@ -44,22 +48,14 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess }) => {
       return;
     }
 
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          name: name.trim(),
-        },
-      },
-    });
-
-    if (signUpError) {
+    try {
+      const { user } = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(user, { displayName: name.trim() });
+      // New signups are sent on to profile setup
+      onAuthSuccess(user);
+    } catch (signUpError: any) {
       setError(signUpError.message);
       setLoading(false);
-    } else if (data.user) {
-      // For new signups, we'll redirect to profile setup
-      onAuthSuccess(data.user);
     }
   };
 
@@ -67,14 +63,10 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess }) => {
     setError(null);
     setLoading(true);
 
-    const { error: googleError } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: window.location.origin,
-      },
-    });
-
-    if (googleError) {
+    try {
+      const { user } = await signInWithPopup(auth, new GoogleAuthProvider());
+      onAuthSuccess(user);
+    } catch (googleError: any) {
       setError(googleError.message);
       setLoading(false);
     }
@@ -85,14 +77,11 @@ export const AuthView: React.FC<AuthViewProps> = ({ onAuthSuccess }) => {
     setError(null);
     setLoading(true);
 
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-
-    if (resetError) {
-      setError(resetError.message);
-    } else {
+    try {
+      await sendPasswordResetEmail(auth, email);
       setResetEmailSent(true);
+    } catch (resetError: any) {
+      setError(resetError.message);
     }
     setLoading(false);
   };

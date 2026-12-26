@@ -1,4 +1,5 @@
 
+import { auth } from "../firebaseClient";
 import { WorkoutSession, AuthUserProfile, FoodLog, WaterLog, NutritionGoals } from "../types";
 
 interface NutritionData {
@@ -235,6 +236,7 @@ export const generateMonthlyReport = async (
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'Authorization': `Bearer ${await auth.currentUser?.getIdToken()}`,
       },
       body: JSON.stringify({ message, systemInstruction })
     });
