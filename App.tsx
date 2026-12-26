@@ -416,7 +416,8 @@ const App: React.FC = () => {
   const startSession = () => {
     // Use the day picked on the home screen if there is one, otherwise the next in line
     const scheduledType = profile?.split_type ? getNextWorkout(profile, history) : getWorkoutForToday();
-    const type = workoutOverride || scheduledType;
+    // Starting a session on a picked rest day trains the next one in line
+    const type = workoutOverride && workoutOverride !== DayType.Rest ? workoutOverride : scheduledType;
     const userDefined = preferredMachines[type];
 
     // Get muscle groups for this workout type to detect muscleGroup from prefix
@@ -769,12 +770,9 @@ const App: React.FC = () => {
     const firstName = profile?.name || 'Zak';
 
     // Days that can be picked instead of the suggested one
-    const workoutOptions: string[] = profile?.split_type ? getSplitWorkoutDays(profile) : [
-      DayType.Push,
-      DayType.Pull,
-      DayType.Legs,
-      DayType.Upper,
-      DayType.Lower
+    const workoutOptions: string[] = [
+      ...(profile?.split_type ? getSplitWorkoutDays(profile) : [DayType.Push, DayType.Pull, DayType.Legs, DayType.Upper, DayType.Lower]),
+      DayType.Rest
     ];
     return (
       <div className="flex flex-col items-center justify-center min-h-[90vh] p-8 text-center animate-in fade-in duration-500 relative">
