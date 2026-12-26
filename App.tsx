@@ -19,6 +19,9 @@ import { addItem, getProfile, listItems, removeItem, updateItem, updateProfile }
 
 type View = 'Home' | 'Active' | 'History' | 'Report' | 'EditSession' | 'Nutrition' | 'Settings';
 
+// Food tracking is switched off; set to true to bring it back
+const SHOW_FOOD = false;
+
 const App: React.FC = () => {
   const [view, setView] = useState<View>('Home');
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -1331,6 +1334,7 @@ const App: React.FC = () => {
         </div>
 
         {/* Custom Goals Section */}
+        {SHOW_FOOD && (
         <div className="bg-slate-900/30 rounded-3xl p-5 border border-white/10 mb-4">
           <div className="mb-4">
             <h3 className="text-lg font-black text-white">Custom Goals</h3>
@@ -1405,6 +1409,7 @@ const App: React.FC = () => {
             Leave blank to use calculated goals based on your profile. Custom goals help if you know your actual needs differ from estimates.
           </p>
         </div>
+        )}
 
         {/* Admin: Workout Split Section */}
         <div className="bg-slate-900/30 rounded-3xl p-5 border border-white/10 mb-4">
@@ -1633,6 +1638,7 @@ const App: React.FC = () => {
         </div>
 
         {/* Water Tracking Section */}
+        {SHOW_FOOD && (
         <div className="bg-slate-900/30 rounded-3xl p-5 border border-white/10 mb-4">
           <div className="flex items-center justify-between">
             <div>
@@ -1647,6 +1653,7 @@ const App: React.FC = () => {
             </button>
           </div>
         </div>
+        )}
 
         {/* Ramadan Mode Section */}
         <div className="bg-slate-900/30 rounded-3xl p-5 border border-white/10 mb-4">
@@ -1874,7 +1881,7 @@ const App: React.FC = () => {
       {view !== 'EditSession' && (
         <nav className="fixed bottom-6 left-6 right-6 max-w-md mx-auto bg-slate-950/90 ios-blur border border-white/5 h-20 rounded-[40px] safe-bottom flex items-center justify-around z-50 px-4 shadow-2xl">
           <button onClick={() => setView('Home')} className={`p-4 rounded-full transition-all ${view === 'Home' ? 'text-blue-500 scale-110' : 'text-slate-700'}`}><svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></button>
-          <button onClick={() => setView('Nutrition')} className={`p-4 rounded-full transition-all ${view === 'Nutrition' ? 'text-orange-500 scale-110' : 'text-slate-700'}`}><svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M18.06 22.99h1.66c.84 0 1.53-.64 1.63-1.46L23 5.05l-5 2.05L14.5 4 11 5.81 7.5 3 3.99 5.05l1.64 16.48c.1.82.79 1.46 1.63 1.46h1.66c.83 0 1.52-.63 1.63-1.45L11 16.5v-3.69c0-.38.31-.69.69-.69h.62c.38 0 .69.31.69.69v3.69l.45 5.04c.11.82.8 1.45 1.63 1.45zM12 9c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2z"/></svg></button>
+          {SHOW_FOOD && <button onClick={() => setView('Nutrition')} className={`p-4 rounded-full transition-all ${view === 'Nutrition' ? 'text-orange-500 scale-110' : 'text-slate-700'}`}><svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M18.06 22.99h1.66c.84 0 1.53-.64 1.63-1.46L23 5.05l-5 2.05L14.5 4 11 5.81 7.5 3 3.99 5.05l1.64 16.48c.1.82.79 1.46 1.63 1.46h1.66c.83 0 1.52-.63 1.63-1.45L11 16.5v-3.69c0-.38.31-.69.69-.69h.62c.38 0 .69.31.69.69v3.69l.45 5.04c.11.82.8 1.45 1.63 1.45zM12 9c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2z"/></svg></button>}
           <button onClick={() => setView('History')} className={`p-4 rounded-full transition-all ${view === 'History' ? 'text-blue-500 scale-110' : 'text-slate-700'}`}><svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg></button>
           <button onClick={() => setView('Report')} className={`p-4 rounded-full transition-all ${view === 'Report' ? 'text-blue-500 scale-110' : 'text-slate-700'}`}><svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg></button>
           {activeSession && <button onClick={() => setView('Active')} className={`p-4 rounded-full transition-all ${view === 'Active' ? 'text-blue-500 scale-110' : 'text-green-500'}`}><svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M20.57 14.86L22 13.43 20.57 12 17 15.57 8.43 7 12 3.43 10.57 2 9.14 3.43 7.71 2 5.57 4.14 4.14 2.71 2.71 4.14l1.43 1.43L2 7.71l1.43 1.43L2 10.57 3.43 12 7 8.43 15.57 17 12 20.57 13.43 22l1.43-1.43L16.29 22l2.14-2.14 1.43 1.43 1.43-1.43-1.43-1.43L22 16.29z"/></svg></button>}
